@@ -4,6 +4,7 @@
 #include "Passes.hpp"
 #include "Trait.hpp"
 #include "TraitOps.hpp"
+#include "c_api.h"
 #include <mlir/Pass/PassManager.h>
 #include <mlir/Pass/PassRegistry.h>
 #include <mlir/Tools/Plugins/DialectPlugin.h>
@@ -54,21 +55,7 @@ struct ReportExpansionReadinessPass
 
 static void registerPlugin(mlir::DialectRegistry* registry) {
   registry->insert<mlir::trait::TraitDialect>();
-  ::mlir::PassRegistration<::mlir::trait::VerifyAcyclicTraitsPass>();
-  ::mlir::PassRegistration<::mlir::trait::InstantiateMonomorphsPass>();
-  ::mlir::PassRegistration<::mlir::trait::ErasePolymorphsPass>();
-  // Monomorphization as a whole is a pipeline, not a pass: instantiate the
-  // monomorphs each trait call needs, then erase the residual polymorphism and
-  // collect the templates nothing names. A registered pipeline name resolves
-  // before a pass name, so a row spelling `monomorphize-trait` runs both.
-  ::mlir::PassPipelineRegistration<>(
-      "monomorphize-trait",
-      "Instantiate monomorphs for trait calls, then erase all polymorphs and "
-      "collect the templates nothing names.",
-      [](::mlir::OpPassManager &pm) {
-        pm.addPass(::mlir::trait::createInstantiateMonomorphsPass());
-        pm.addPass(::mlir::trait::createErasePolymorphsPass());
-      });
+  traitRegisterPasses();
   // Registered by the plugin alone: it reports the instantiate and erase steps' readiness
   // predicates for lit rows and has no place in a compilation.
   ::mlir::PassRegistration<::mlir::trait::ReportExpansionReadinessPass>();

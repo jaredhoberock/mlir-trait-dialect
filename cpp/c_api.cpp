@@ -10,6 +10,8 @@
 #include <mlir/CAPI/Pass.h>
 #include <mlir/CAPI/Support.h>
 #include <mlir/CAPI/Wrap.h>
+#include <mlir/Pass/PassManager.h>
+#include <mlir/Pass/PassRegistry.h>
 #include <mlir/IR/Builders.h>
 #include <mlir/IR/SymbolTable.h>
 
@@ -47,6 +49,31 @@ extern "C" {
 
 void traitRegisterDialect(MlirContext context) {
   unwrap(context)->loadDialect<TraitDialect>();
+}
+
+void traitRegisterPasses(void) {
+  // The pass registry refuses a pipeline registered twice, so the registration
+  // runs once per process however often this is called.
+  static const bool registered = [] {
+    PassRegistration<VerifyAcyclicTraitsPass>();
+    PassRegistration<InstantiateMonomorphsPass>();
+    PassRegistration<ErasePolymorphsPass>();
+    // Monomorphization as a whole is a pipeline, not a pass: instantiate the
+    // monomorphs each trait call needs, then erase the residual polymorphism
+    // and collect the templates nothing names. A registered pipeline name
+    // resolves before a pass name, so a row spelling `monomorphize-trait` runs
+    // both.
+    PassPipelineRegistration<>(
+        "monomorphize-trait",
+        "Instantiate monomorphs for trait calls, then erase all polymorphs and "
+        "collect the templates nothing names.",
+        [](OpPassManager &pm) {
+          pm.addPass(createInstantiateMonomorphsPass());
+          pm.addPass(createErasePolymorphsPass());
+        });
+    return true;
+  }();
+  (void)registered;
 }
 
 MlirPass traitCreateInstantiateMonomorphsPass() {

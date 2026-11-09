@@ -18,6 +18,10 @@ extern "C" {
 /// Manually register the trait dialect with a context.
 void traitRegisterDialect(MlirContext ctx);
 
+/// Register the trait dialect's passes and pipelines in the process's pass
+/// registry, once however often it is called.
+void traitRegisterPasses(void);
+
 /// Create an instantiate-monomorphs-trait pass, the first half of
 /// monomorphization
 MlirPass traitCreateInstantiateMonomorphsPass();

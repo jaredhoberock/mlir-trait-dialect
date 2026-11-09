@@ -17,6 +17,7 @@ use mlir_sys::{
 
 unsafe extern "C" {
     fn traitRegisterDialect(ctx: MlirContext);
+    fn traitRegisterPasses();
     fn traitCreateInstantiateMonomorphsPass() -> MlirPass;
     fn traitCreateErasePolymorphsPass() -> MlirPass;
 
@@ -77,8 +78,13 @@ fn context_string(text: MlirStringRef) -> String {
         .to_string()
 }
 
+/// Load the trait dialect into `ctx` and register its passes and pipelines in the
+/// process's pass registry, which registers them once however often this runs.
 pub fn register(ctx: &Context) {
-    unsafe { traitRegisterDialect(ctx.to_raw()) }
+    unsafe {
+        traitRegisterDialect(ctx.to_raw());
+        traitRegisterPasses();
+    }
 }
 
 /// The first half of monomorphization: instantiate the monomorphs every trait
