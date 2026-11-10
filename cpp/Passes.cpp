@@ -2381,14 +2381,14 @@ static LogicalResult checkNothingOutsideATemplateCarriesTheory(ModuleOp module) 
 /// The erase step's entry judgment: everything erasure removes outside a
 /// template holds before any of it is erased, whatever ran before.
 ///
-/// First, work instantiate-monomorphs still owes is refused where it is owed
-/// (`isPendingOp`): a generic call that pass would lower, and every standing
-/// site (`walkStandingSites`) at which it owes work (`owesInstantiation`) -- an
-/// unproven monomorphic application claim, a ground projection, a monomorphic
-/// allegation. Erasure does none of that work, and its conversion erases a
-/// call's evidence operands under the call. The lowering driver runs erasure
-/// only once nothing is pending (`isPendingExpansion`), so this refuses a
-/// module handed to erasure on its own, before anything else reads it.
+/// First, work instantiate-monomorphs still owes is refused where it is owed:
+/// a generic call that pass would lower (`isRewritableGenericCall`), and every
+/// standing site (`walkStandingSites`) at which it owes work
+/// (`owesInstantiation`) -- an unproven monomorphic application claim, a
+/// ground projection, a monomorphic allegation. Erasure does none of that
+/// work, and its conversion erases a call's evidence operands under the call,
+/// so this refuses a module erasure is handed with work still owed, before
+/// anything else reads it.
 ///
 /// Then every claim standing outside a template is judged. A claim carrying a
 /// type variable is neither proven nor holds there: no instance substitutes
@@ -2676,9 +2676,7 @@ TypeConverter makeErasePolymorphsConverter() {
 /// Whether erasure rewrites `op`, an op standing outside a template: an
 /// evidence op, which leaves with erasure, or an op mentioning a claim or a
 /// projection in an operand, a result, a block argument or an attribute, which
-/// erasure takes out of it. The pass's own conversion target and the readiness
-/// target the lowering driver walks for it both read this, so the driver never
-/// selects erasure for an op the pass leaves as it stands.
+/// erasure takes out of it. The pass's own conversion target reads this.
 static bool erasureRewrites(Operation *op) {
   return isa<AllegeOp, DeriveOp, ProjectOp, WitnessOp, CoerceOp>(op) ||
          opMentionsType<ClaimType, ProjectionType>(op);
@@ -2716,60 +2714,6 @@ void populateErasePolymorphsLegality(ConversionTarget &target) {
   // the conversion: the entry judgment refuses each first.
   target.markUnknownOpDynamicallyLegal([](Operation *op) {
     return isTemplate(op) || !erasureRewrites(op);
-  });
-}
-
-void populateInstantiateMonomorphsReadiness(ConversionTarget &target) {
-  // Legal unless pending instantiation. Nothing inside a template is pending --
-  // it is judged in the clone that instantiates it -- so a template is legal
-  // and recursively legal, answered from its declaration (`isTemplate`), and
-  // the readiness walk does not enter it. The driver builds the target at each
-  // boundary and asks it about the module as it stands there
-  // (LoweringContribution.hpp), so one symbol-table collection serves every
-  // ask.
-  auto symbolTable = std::make_shared<SymbolTableCollection>();
-  auto notPending = [symbolTable](Operation *op) -> std::optional<bool> {
-    if (isTemplate(op))
-      return true;
-    return !isPendingOp(op, *symbolTable);
-  };
-  target.markUnknownOpDynamicallyLegal(notPending);
-  target.addLegalOp<TraitOp, ImplOp, ProofOp>();
-  target.markOpRecursivelyLegal<TraitOp, ImplOp, ProofOp>();
-  target.addDynamicallyLegalOp<func::FuncOp>(notPending);
-  target.markOpRecursivelyLegal<func::FuncOp>(
-      [](Operation *op) { return isTemplate(op); });
-}
-
-void populateErasePolymorphsReadiness(ConversionTarget &target) {
-  // One rule and no per-op mark, so no op escapes it. An operation still
-  // pending instantiation is not erase's yet, whatever its kind: the target has
-  // no opinion on it, so the readiness walk holds erase behind instantiate
-  // while instantiate owes anything and the two steps never share a batch.
-  // Otherwise erase has work where a template stands, which it runs to cut,
-  // and exactly where the pass's own target finds an op it rewrites
-  // (`erasureRewrites`). The driver builds the target at each boundary and
-  // asks it about the module as it stands there (LoweringContribution.hpp), so
-  // one symbol-table collection serves every ask.
-  auto symbolTable = std::make_shared<SymbolTableCollection>();
-  target.markUnknownOpDynamicallyLegal([symbolTable](Operation *op) -> std::optional<bool> {
-    // A template is never pending, so it is erase's work, answered from its
-    // declaration (`isTemplate`).
-    if (isTemplate(op))
-      return false;
-    // An op owing instantiation work at a standing site mentions a claim or a
-    // projection there, so one erasure leaves as it stands is pending only as
-    // a generic call (`isPendingOp`).
-    bool rewrites = erasureRewrites(op);
-    if (!rewrites && !isa<FuncCallOp>(op))
-      return true;
-    // Nothing inside a template is pending -- it is judged in the clone that
-    // instantiates it -- so none of its sites is read there.
-    if (isForeign(op))
-      return !rewrites;
-    if (isPendingOp(op, *symbolTable))
-      return std::nullopt;
-    return !rewrites;
   });
 }
 
@@ -2813,43 +2757,6 @@ bool isRewritableGenericCall(Operation *op, SymbolTableCollection &symbolTable) 
            operandClaimsProven(call.getOperands()) &&
            succeeded(call.getCalleeFunctionType(symbolTable));
   return false;
-}
-
-bool isPendingOp(Operation *op, SymbolTableCollection &symbolTable) {
-  // One op's share of isPendingExpansion, spelled once: an op outside a template is
-  // pending instantiation when it is a generic call a pattern can rewrite, or when
-  // instantiation owes the work standing at one of its standing sites -- the
-  // verdict instantiate-monomorphs' exit walk refuses what is left of
-  // (`owesInstantiation`). The op and type shape is tested before the
-  // template-ancestor walk: an op that could never be pending pays for no walk,
-  // and one that could pays for it once. The instantiate step's qualified
-  // discharge reads this to count an operation exactly where a lowering pattern
-  // would fire on it, and the erase step's gate reads it to hold while any such op
-  // stands, so the two steps share one definition of pending work.
-  if (isRewritableGenericCall(op, symbolTable))
-    return !isForeign(op);
-  bool owed = false;
-  walkStandingSites(op, [&](Value, Type site) {
-    owed = owed || owesInstantiation(op, site);
-  });
-  return owed && !isForeign(op);
-}
-
-bool isPendingExpansion(ModuleOp module) {
-  // Instantiation is pending while some op outside a template is pending: a
-  // generic call the patterns can rewrite, or an op at one of whose standing
-  // sites instantiation still owes work (`owesInstantiation`). A foreign op is a
-  // template or code inside one, which instantiation carries to no target.
-  bool pending = false;
-  SymbolTableCollection symbolTable;
-  module.walk([&](Operation *op) {
-    if (isPendingOp(op, symbolTable)) {
-      pending = true;
-      return WalkResult::interrupt();
-    }
-    return WalkResult::advance();
-  });
-  return pending;
 }
 
 void ErasePolymorphsPass::runOnOperation() {

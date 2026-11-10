@@ -12,8 +12,7 @@
 // selection sees the overlap, refusing @A[i32] as incoherent, so the leaves and
 // the coerce stand refused at erasure's entry, whichever pipeline hands it the
 // module: after instantiation, which leaves an equality's endpoints to that
-// judgment, or alone, as the lowering driver runs it on a module in which
-// nothing is pending. Erasure's entry refuses the callee's hypothesis
+// judgment, or alone. Erasure's entry refuses the callee's hypothesis
 // i64 = i32 too, where @g assumes it.
 
 // VERIFY: trait.coerce

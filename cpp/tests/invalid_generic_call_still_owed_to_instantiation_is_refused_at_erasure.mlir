@@ -5,9 +5,8 @@
 // RUN: mlir-opt %s -pass-pipeline='builtin.module(monomorphize-trait)' | FileCheck %s
 
 // A member call whose receiver arrives through two coerces, the first dropping
-// the proof, is a generic call instantiation lowers: the module is pending, and
-// the lowering driver runs instantiation first, after which the call is the
-// impl's member function and the program returns 32. Handed to erasure alone, the call
+// the proof, is a generic call instantiation lowers: run first, instantiation
+// leaves the call the impl's member function and the program returns 32. Handed to erasure alone, the call
 // still stands, and erasure's conversion would erase the evidence it reads
 // under it; so erasure's entry refuses the work instantiation still owes, at
 // the call, before anything else runs.
