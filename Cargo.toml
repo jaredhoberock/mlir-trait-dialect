@@ -7,7 +7,6 @@ links = "trait_dialect"
 [dependencies]
 melior = "0.28.2"
 mlir-sys = "230.0.2"
-lowering_driver = { git = "ssh://git@github.com/jaredhoberock/mlir-lowering-driver.git", package = "mlir-lowering-driver" }
 
 [build-dependencies]
 build-support = { git = "ssh://git@github.com/jaredhoberock/mlir-lowering-driver.git", package = "build-support" }

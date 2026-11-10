@@ -10,15 +10,11 @@ LLVM_BIN_PATH := $(MLIR_SYS_230_PREFIX)/bin
 LLVM_CONFIG := $(LLVM_BIN_PATH)/llvm-config
 TBLGEN := $(LLVM_BIN_PATH)/mlir-tblgen
 
-ifndef LOWERING_DRIVER_SOURCE_DIR
-$(error LOWERING_DRIVER_SOURCE_DIR must be set; cargo sets it from the dependency crate)
-endif
-
 CXX := clang++
 # The install's llvm-config reports no optimization level; set -O2 as the
 # default here. Asserts stay on (no -DNDEBUG) -- the dialect verifiers are product.
 CXXFLAGS := -Wall -Werror -fPIC $(shell $(LLVM_CONFIG) --cxxflags) -O2
-INCLUDES := -I$(BUILD_DIR) -I. -I$(MLIR_SYS_230_PREFIX)/include -I$(LOWERING_DRIVER_SOURCE_DIR)
+INCLUDES := -I$(BUILD_DIR) -I. -I$(MLIR_SYS_230_PREFIX)/include
 
 DIALECT_SOURCES := c_api.cpp EqualityVerification.cpp ImplResolution.cpp Specialization.cpp Passes.cpp Trait.cpp TraitAttributes.cpp TraitOps.cpp TraitTypes.cpp
 DIALECT_OBJECTS := $(addprefix $(BUILD_DIR)/,$(DIALECT_SOURCES:.cpp=.o))
