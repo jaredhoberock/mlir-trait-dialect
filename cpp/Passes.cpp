@@ -29,6 +29,29 @@
 
 namespace mlir::trait {
 
+/// Whether `op` is a generic trait call instantiation can rewrite now: a
+/// trait.func.call with monomorphic operands, proven operand claims, and a
+/// callee with a signature, read in the symbol table it stands in through
+/// `symbolTable`. A claim is proven when every application claim it spells
+/// names its proof, those in its arguments included. False for any other op.
+static bool isRewritableGenericCall(Operation *op, SymbolTableCollection &symbolTable);
+
+/// Builds the type converter erase-polymorphs applies in its phase-1 partial
+/// conversion: every type converts to itself, except `!trait.claim`, which
+/// converts to no types -- the SSA value carrying an erased proof disappears.
+static TypeConverter makeErasePolymorphsConverter();
+
+/// Configures the ConversionTarget erase-polymorphs applies in its phase-1
+/// partial conversion: the trait, impl, and proof declarations are legal and
+/// recursively legal; a func.func is legal (and recursively legal) while the
+/// template rule names it one (`isTemplateSignature`), and legal once its
+/// attributes mention no claim
+/// or projection; every other op is legal once it is a template or erasure
+/// rewrites nothing in it -- it is no evidence op (allege, derive, project,
+/// witness, coerce) and mentions no claim or projection. No op still pending
+/// instantiation reaches the conversion: the pass's entry refuses each first.
+static void populateErasePolymorphsLegality(ConversionTarget &target);
+
 //===----------------------------------------------------------------------===//
 // convertToTrait
 //===----------------------------------------------------------------------===//
@@ -2662,7 +2685,7 @@ static LogicalResult erasePolymorphs(ModuleOp module) {
 
 }
 
-TypeConverter makeErasePolymorphsConverter() {
+static TypeConverter makeErasePolymorphsConverter() {
   // ClaimType maps to zero results (the SSA value carrying the erased proof
   // disappears); every other type converts to itself.
   TypeConverter opConverter;
@@ -2682,7 +2705,7 @@ static bool erasureRewrites(Operation *op) {
          opMentionsType<ClaimType, ProjectionType>(op);
 }
 
-void populateErasePolymorphsLegality(ConversionTarget &target) {
+static void populateErasePolymorphsLegality(ConversionTarget &target) {
   // A template leaves with monomorphization, so the pass converts neither it
   // nor its interior: the three declarations are legal and recursively legal,
   // and a function is a template exactly while the template rule names it one
@@ -2717,10 +2740,8 @@ void populateErasePolymorphsLegality(ConversionTarget &target) {
   });
 }
 
-bool isRewritableGenericCall(Operation *op, SymbolTableCollection &symbolTable) {
-  // The single readiness law the call-lowering pattern gates on, so the
-  // pattern and the instantiate step's discharge read one spelling. A
-  // trait.func.call is rewritable when its operands are monomorphic, its operand
+static bool isRewritableGenericCall(Operation *op, SymbolTableCollection &symbolTable) {
+  // A trait.func.call is rewritable when its operands are monomorphic, its operand
   // claims proven -- a member call's receiver among them -- and its callee has
   // a signature to specialize against, read in the symbol table the call
   // stands in, where the func.call it lowers to names it. None of these reads
