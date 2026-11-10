@@ -7,7 +7,7 @@
 // @f states the equality of its parameter with itself and hands it to @h. A
 // call supplying evidence as the parameter cuts instances whose equality
 // relates claims: the clone substitutes the variable into the equality, which
-// it can always build, and the verifier after the step refuses what it built
+// it can always build, and the verifier after the pass refuses what it built
 // at the op producing it, the refl in @f's instance, as it refuses an equality
 // over evidence written by hand (invalid_claim_inside_an_equality_endpoint.mlir).
 

@@ -273,7 +273,7 @@ applyPatternsOverReachableOps(ModuleOp module, RewritePatternSet &&patterns,
   // between two rewrites a value and a user whose type must equal it -- a
   // select's arms, a block argument, a return -- can name different proofs.
   // The folder requires a replacement of the result's own type, which that
-  // interval does not offer; folding is left to the steps after the stage,
+  // interval does not offer; folding is left to the passes after the stage,
   // which read the module it converged to.
   config.enableFolding(false);
   int64_t budget = config.getMaxNumRewrites();
@@ -554,7 +554,7 @@ struct ProveClaimResultPattern : public RewritePattern {
   DenseSet<Type> &namedObligations;
   /// Set once this pattern refuses a claim. The stage that owns it fails on a
   /// refusal: a refused op is left standing, and a stage that succeeded past
-  /// it would hand the steps after it a module nothing proved.
+  /// it would hand the passes after it a module nothing proved.
   bool &refusedAClaim;
 
   ProveClaimResultPattern(MLIRContext *ctx, ImplResolver &resolver,
@@ -2135,7 +2135,7 @@ LogicalResult instantiateMonomorphs(ModuleOp module) {
   // callee specialization fail-closed -- an external polymorphic declaration has
   // no body to clone, or the substitution read a projection selection refused,
   // which is named by that refusal. Standing outside every template, it is
-  // named here rather than left for a later step to meet a call it cannot
+  // named here rather than left for a later pass to meet a call it cannot
   // lower.
   bool sawSurvivingCall = false;
   module.walk([&](Operation *op) {
@@ -2165,7 +2165,7 @@ LogicalResult instantiateMonomorphs(ModuleOp module) {
   // one, that still stands and is not a template, so a deferred check runs
   // where it becomes decidable, whatever runs after the stage. Every failure is named before
   // the stage fails. A refused claim fails the stage below without this: the
-  // module it leaves is not one any later step reads.
+  // module it leaves is not one any later pass reads.
   if (!refusedAClaim) {
     bool unverified = false;
     for (Operation *op : written)
@@ -2185,7 +2185,7 @@ LogicalResult instantiateMonomorphs(ModuleOp module) {
 
   // A claim the driver refused was named where it stood. The stage fails on it
   // here: a refusal is an error in the program, and a stage that reported one
-  // and then succeeded would let the steps after it run on a module nothing
+  // and then succeeded would let the passes after it run on a module nothing
   // proved.
   return success(!refusedAClaim);
 }
@@ -2301,7 +2301,7 @@ static Type findRefusedTraitType(RootT root,
   return refused;
 }
 
-/// The erase step's exit check, run with every template still standing.
+/// The erase pass's exit check, run with every template still standing.
 ///
 /// Erase deletes nothing for being a template; the collector the pass runs
 /// after this check takes what nothing names. What this judges is therefore
@@ -2401,7 +2401,7 @@ static LogicalResult checkNothingOutsideATemplateCarriesTheory(ModuleOp module) 
   return success(clean);
 }
 
-/// The erase step's entry judgment: everything erasure removes outside a
+/// The erase pass's entry judgment: everything erasure removes outside a
 /// template holds before any of it is erased, whatever ran before.
 ///
 /// First, work instantiate-monomorphs still owes is refused where it is owed:

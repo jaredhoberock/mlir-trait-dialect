@@ -12,7 +12,7 @@
 // about a projection that names no type is about no type. The stage's exit
 // walk names the claim it leaves unproven there.
 //
-// The stage fails on the refusal, so the steps after it never run on a module
+// The stage fails on the refusal, so the passes after it never run on a module
 // nothing proved. The second run reads the exit status, which the diagnostic
 // verifier does not.
 
