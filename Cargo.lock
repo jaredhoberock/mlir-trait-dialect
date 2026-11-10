@@ -39,7 +39,7 @@ checksum = "5c8214115b7bf84099f1309324e63141d4c5d7cc26862f97a0a857dbefe165bd"
 [[package]]
 name = "build-support"
 version = "0.1.0"
-source = "git+ssh://git@github.com/jaredhoberock/mlir-lowering-driver.git#725255b3714cd5afd702abf4d7e2a50c6c2f6113"
+source = "git+ssh://git@github.com/jaredhoberock/mlir-lowering-driver.git#1f59823372e04abede17e0da2e8ec2e5be750f6c"
 dependencies = [
  "serde_json",
 ]
@@ -218,16 +218,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "68354c5c6bd36d73ff3feceb05efa59b6acb7626617f4962be322a825e61f79a"
 
 [[package]]
-name = "mlir-lowering-driver"
-version = "0.1.0"
-source = "git+ssh://git@github.com/jaredhoberock/mlir-lowering-driver.git#725255b3714cd5afd702abf4d7e2a50c6c2f6113"
-dependencies = [
- "build-support",
- "melior",
- "mlir-sys",
-]
-
-[[package]]
 name = "mlir-sys"
 version = "230.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -242,7 +232,6 @@ version = "0.2.0"
 dependencies = [
  "build-support",
  "melior",
- "mlir-lowering-driver",
  "mlir-sys",
 ]
 
