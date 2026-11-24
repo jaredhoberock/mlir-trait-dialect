@@ -1746,6 +1746,11 @@ struct SettleSpelledProjectionsPattern : public RewritePattern {
 
   LogicalResult matchAndRewrite(Operation *op,
                                 PatternRewriter &rewriter) const override {
+    // A witness, and a coercion between claims, spells only claims and their
+    // citations' arguments, which are left as written (`addPredicateRules`).
+    if (isa<WitnessOp>(op) ||
+        (isa<CoerceOp>(op) && isa<ClaimType>(op->getResult(0).getType())))
+      return failure();
     if (!opMentionsType<ProjectionType>(op))
       return failure();
 
