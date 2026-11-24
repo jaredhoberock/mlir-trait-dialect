@@ -1116,7 +1116,8 @@ static LogicalResult lowerMemberCall(FuncCallOp op, MemberCall member,
 
   Value receiver = passReceiverAt(rewriter, op, member.root);
   if (op.computesEvidence())
-    return inlineMemberAt(rewriter, op, member, receiver, *subst);
+    return inlineMemberAt(rewriter, resolver.getSymbolTables(), op, member,
+                          receiver, *subst);
 
   // The instance is keyed by the receiver's root and the other operands'
   // evidence, at the function's parameters past its where entries.
@@ -1226,7 +1227,8 @@ struct CallOpLowering : public OpRewritePattern<FuncCallOp> {
       auto closed = subst();
       if (failed(closed))
         return failure();
-      return inlineMemberAt(rewriter, op, *member, op.getOperand(0), *closed);
+      return inlineMemberAt(rewriter, symbolTable, op, *member,
+                            op.getOperand(0), *closed);
     }
 
     if (!isTemplateSignature(formalTy, !callee.isExternal()))

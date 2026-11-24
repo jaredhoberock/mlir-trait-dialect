@@ -899,7 +899,8 @@ def ProjectOp : TraitDialectOp<"project", [
     /// source's impl returns at its index, its defining ops cloned here with
     /// the impl's arguments read through the source's proof (or, past the
     /// trait's requirements, by the where-entry evidence that proof supplies),
-    /// bridged to the result's spelling by a coercion where the two differ.
+    /// coerced to the result's spelling where the two differ, citing the
+    /// equalities the source was respelled by.
     /// Fails, leaving the projection standing, where the source names no
     /// proof.
     LogicalResult inlineEvidence(RewriterBase &rewriter,

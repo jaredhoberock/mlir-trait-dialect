@@ -285,10 +285,14 @@ func::FuncOp cutMemberInstance(RewriterBase &rewriter, MemberCall member,
 /// `member.function` stamped under `subst`: its receiver parameter takes
 /// `receiver`, its where parameters clones of the premises the root's derive
 /// is given, its inputs the call's other operands, and the call's result the
-/// operand the body returns. The claim it leaves is read by position, never
-/// selected again.
-LogicalResult inlineMemberAt(PatternRewriter &rewriter, FuncCallOp call,
-                             MemberCall member, Value receiver,
+/// operand the body returns. A parameter spelled otherwise than the value it
+/// takes, and the result spelled otherwise than the call's, are coerced citing
+/// the equalities the call's own first operand was respelled by. The claim it
+/// leaves is read by position, never selected again. Fails, leaving the call
+/// standing, where the body is not one block ending in a return.
+LogicalResult inlineMemberAt(PatternRewriter &rewriter,
+                             SymbolTableCollection &symbolTable,
+                             FuncCallOp call, MemberCall member, Value receiver,
                              const CallSubstitution &subst);
 
 /// Ends `impl`'s body, an impl of `trait`, with a return of an allegation of

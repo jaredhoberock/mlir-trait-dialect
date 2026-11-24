@@ -20,7 +20,6 @@
 #include <mlir/IR/Builders.h>
 #include <mlir/IR/IRMapping.h>
 #include <mlir/IR/RegionKindInterface.h>
-#include <mlir/Transforms/InliningUtils.h>
 #include <mlir/Transforms/RegionUtils.h>
 #include <optional>
 #include <set>
@@ -1358,43 +1357,6 @@ bool mlir::trait::producesPositionalEvidence(Operation *op) {
 }
 
 namespace {
-
-/// Inlines a callee's body at a call: every op is legal to inline, since the
-/// body reads nothing from outside it but its parameters, and the call's
-/// results take the operands of the body's return, announced to `rewriter`
-/// so their users are visited again. An operand spelled otherwise than the
-/// call's result is bridged by a coercion, as a projection's inlined evidence
-/// is (`ProjectOp::inlineEvidence`).
-struct CalleeBodyInliner : public InlinerInterface {
-  CalleeBodyInliner(MLIRContext *ctx, RewriterBase &rewriter)
-      : InlinerInterface(ctx), rewriter(rewriter) {}
-
-  bool isLegalToInline(Region *, Region *, bool, IRMapping &) const override {
-    return true;
-  }
-  bool isLegalToInline(Operation *, Region *, bool,
-                       IRMapping &) const override {
-    return true;
-  }
-  void handleTerminator(Operation *op,
-                        ValueRange valuesToRepl) const override {
-    OpBuilder::InsertionGuard guard(rewriter);
-    rewriter.setInsertionPoint(op);
-    for (auto [result, returned] : llvm::zip(valuesToRepl, op->getOperands())) {
-      Value replacement = returned;
-      if (returned.getType() != result.getType())
-        replacement = CoerceOp::create(rewriter, op->getLoc(), result.getType(),
-                                       returned, ValueRange{});
-      rewriter.replaceAllUsesWith(result, replacement);
-    }
-  }
-
-  RewriterBase &rewriter;
-};
-
-} // namespace
-
-namespace {
 /// The impl a claim value commits to: the impl, the application the value
 /// proves, and the impl's arguments there, with the derive committing it,
 /// whose given operands are the impl's where arguments, read in `enclosing`.
@@ -1489,6 +1451,52 @@ committedImplOf(Value value, std::shared_ptr<const CommittedImpl> context,
                        nullptr};
 }
 
+/// The equalities the claim `reader` reads, its first operand, was respelled
+/// by since the impl beneath it derived it: the operands of each coercion the
+/// claim is read through, then those of the coercion in the proof it names and
+/// in the root that proof casts, copied out of the proof's body at `rewriter`'s
+/// insertion point, which is closed (GHC's rule for a field selected from a
+/// cast dictionary).
+static SmallVector<Value> respellingsOf(RewriterBase &rewriter,
+                                        SymbolTableCollection &symbolTable,
+                                        Operation *reader) {
+  SmallVector<Value> cited;
+  Value claim = reader->getOperand(0);
+  for (auto coerce = claim.getDefiningOp<CoerceOp>(); coerce;
+       coerce = coerce.getInput().getDefiningOp<CoerceOp>())
+    llvm::append_range(cited, coerce.getEqualities());
+  AttrTypeReplacer asWritten;
+  IRMapping fromProof;
+  for (auto proof = symbolTable.lookupNearestSymbolFrom<ProofOp>(
+           reader, evidenceOf(claim).getProof());
+       proof;
+       proof = dyn_cast_or_null<ProofOp>(proof.getCastSource(symbolTable)))
+    if (auto coerce = proof.getProven().getDefiningOp<CoerceOp>())
+      for (Value equality : coerce.getEqualities())
+        cited.push_back(
+            cloneDefiningTree(rewriter, equality, fromProof, asWritten));
+  return cited;
+}
+
+/// Replaces `reader` -- a projection, or a member call computing evidence --
+/// by `evidence`, which the impl beneath the claim it reads, its first operand,
+/// wrote for it. Where the reader states another spelling, `evidence` is
+/// coerced to it at `rewriter`'s insertion point, citing `respellingsOf` the
+/// reader. A reader that only drops the proof `evidence` names cites nothing.
+static void replaceWithEvidence(RewriterBase &rewriter,
+                                SymbolTableCollection &symbolTable,
+                                Operation *reader, Value evidence) {
+  Type stated = reader->getResult(0).getType();
+  if (evidence.getType() == stated)
+    return rewriter.replaceOp(reader, evidence);
+
+  SmallVector<Value> cited;
+  if (!equalModuloProofs(evidence.getType(), stated))
+    cited = respellingsOf(rewriter, symbolTable, reader);
+  rewriter.replaceOp(reader, CoerceOp::create(rewriter, reader->getLoc(),
+                                              stated, evidence, cited));
+}
+
 LogicalResult ProjectOp::inlineEvidence(RewriterBase &rewriter,
                                         SymbolTableCollection &symbolTable) {
   ClaimType source = getSourceEvidence();
@@ -1527,15 +1535,7 @@ LogicalResult ProjectOp::inlineEvidence(RewriterBase &rewriter,
   for (auto [original, clone] : mapping.getOperationMap())
     clone->setLoc(CallSiteLoc::get(clone->getLoc(), getLoc()));
 
-  // The evidence is spelled as the impl wrote it, which the result may spell
-  // otherwise: the two meet as their projections resolve. The coercion
-  // bridging them keeps the evidence beneath the result, which names no proof
-  // of its own.
-  Value replacement = inlined;
-  if (inlined.getType() != getResult().getType())
-    replacement = CoerceOp::create(rewriter, getLoc(), getResult().getType(),
-                                   inlined, ValueRange{});
-  rewriter.replaceOp(*this, replacement);
+  replaceWithEvidence(rewriter, symbolTable, *this, inlined);
   return success();
 }
 
@@ -2645,13 +2645,19 @@ func::FuncOp mlir::trait::cutMemberInstance(
 }
 
 LogicalResult mlir::trait::inlineMemberAt(PatternRewriter &rewriter,
+                                          SymbolTableCollection &symbolTable,
                                           FuncCallOp call,
                                           MemberCall member,
                                           Value receiver,
                                           const CallSubstitution &subst) {
+  // The evidence is the one operand the body's one block returns.
   Region &body = member.function.getBody();
-  if (body.empty() || !body.hasOneBlock())
-    return rewriter.notifyMatchFailure(call, "the member has no one-block body");
+  auto returned = body.hasOneBlock()
+                      ? dyn_cast<func::ReturnOp>(body.front().getTerminator())
+                      : func::ReturnOp();
+  if (!returned)
+    return rewriter.notifyMatchFailure(
+        call, "the member's body is not one block ending in a return");
 
   // The body's receiver takes `receiver`, its where parameters the premises
   // the root's derive is given, and its inputs the call's other operands.
@@ -2668,26 +2674,33 @@ LogicalResult mlir::trait::inlineMemberAt(PatternRewriter &rewriter,
        llvm::zip(entry.getArguments().drop_front(1 + member.whereCount),
                  call.getOperands().drop_front()))
     mapping.map(parameter, operand);
-  // A where parameter the body does not read is no block argument of the
-  // inlined clone either: the clone reads nothing through it.
-  for (BlockArgument parameter :
-       entry.getArguments().slice(1, member.whereCount))
-    if (!mapping.contains(parameter))
-      mapping.map(parameter, receiver);
+  // A parameter the body reads, stamped, at another spelling than the value it
+  // takes is coerced to it citing what the call's result cites: the receiver
+  // and the premises come at the root's spelling, the inputs at the call's.
+  std::optional<SmallVector<Value>> cited;
+  for (BlockArgument parameter : entry.getArguments()) {
+    Value value = mapping.lookupOrNull(parameter);
+    Type stated = stamp.replace(parameter.getType());
+    if (!value || parameter.use_empty() ||
+        equalModuloProofs(value.getType(), stated))
+      continue;
+    if (!cited)
+      cited = respellingsOf(rewriter, symbolTable, call);
+    mapping.map(parameter, CoerceOp::create(rewriter, call.getLoc(), stated,
+                                            value, *cited));
+  }
 
-  // The body is cloned and then stamped, as an instance's is.
-  auto cloneBody = [&](OpBuilder &, Region *src, Block *, Block *postInsertBlock,
-                       IRMapping &mapper, bool) {
-    cloneRegionStampedBefore(rewriter, *src, *postInsertBlock->getParent(),
-                             postInsertBlock->getIterator(), mapper, stamp);
-  };
-  // The inlined ops are located at the call, called from it.
-  CalleeBodyInliner interface(call.getContext(), rewriter);
-  if (failed(inlineRegion(interface, cloneBody, &body, call, mapping,
-                          call->getResults(), call->getResultTypes(),
-                          call.getLoc())))
-    return rewriter.notifyMatchFailure(call, "the member's body is not inlined");
-  rewriter.eraseOp(call);
+  // The body's top-level ops are copied in order, each stamped as an
+  // instance's is and located at the call, called from it.
+  for (Operation &op : entry.without_terminator()) {
+    Operation *clone = rewriter.clone(op, mapping);
+    stamp.recursivelyReplaceElementsIn(clone, /*replaceAttrs=*/true,
+                                       /*replaceLocs=*/false,
+                                       /*replaceTypes=*/true);
+    clone->setLoc(CallSiteLoc::get(clone->getLoc(), call.getLoc()));
+  }
+  replaceWithEvidence(rewriter, symbolTable, call,
+                      mapping.lookup(returned.getOperand(0)));
   return success();
 }
 
