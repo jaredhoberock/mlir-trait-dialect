@@ -4,6 +4,7 @@
 #define TRAIT_TYPES_TD
 
 include "mlir/IR/AttrTypeBase.td"
+include "mlir/IR/BuiltinTypeInterfaces.td"
 include "mlir/IR/SymbolInterfaces.td"
 include "Trait.td"
 include "TraitAttributes.td"
@@ -11,6 +12,7 @@ include "TraitTypeInterfaces.td"
 
 // Represents a polymorphic type variable
 def PolyType : TypeDef<TraitDialect, "Poly", [
+  MemRefElementTypeInterface,
   GenericTypeInterface,
   PolymorphicTypeInterface
 ]> {
@@ -58,6 +60,7 @@ def PolyType : TypeDef<TraitDialect, "Poly", [
 
 // Represents a claim, possibly with direct proof, that a trait application is satisfied by some implementation
 def ClaimType : TypeDef<TraitDialect, "Claim", [
+  MemRefElementTypeInterface,
   PolymorphicTypeInterface,
   DeclareTypeInterfaceMethods<SymbolUserTypeInterface>
 ]> {
@@ -204,6 +207,7 @@ def ClaimType : TypeDef<TraitDialect, "Claim", [
 
 // Represents a projection of an associated type from a trait application
 def ProjectionType : TypeDef<TraitDialect, "Projection", [
+  MemRefElementTypeInterface,
   PolymorphicTypeInterface,
   DeclareTypeInterfaceMethods<SymbolUserTypeInterface>
 ]> {
